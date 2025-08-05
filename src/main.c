@@ -9,7 +9,7 @@
 #define InitCellX (GridSize / 3)
 #define InitCellY (GridSize / 2)
 #define CellSize (ScreenSize / GridSize)
-#define DeltaTime 0.25
+#define DeltaTime 0.1
 
 typedef struct SnakePart {
   int x, y;
@@ -27,6 +27,7 @@ typedef enum { Up, Down, Right, Left } Dir;
 typedef struct {
   float frame_time;
   Dir dir;
+  bool game_active;
   CellType grid[GridSize][GridSize];
   Snake snake;
 } GameState;
@@ -66,23 +67,99 @@ void MakeFood(CellType grid[GridSize][GridSize]) {
 }
 
 void UpdateState(GameState *const game_state) {
-
-  // get current keyboard input
-
-  // compare it to the last input
-
-  // set it to current input if not conflicting
+  const Dir curr_dir = game_state->dir;
+  Dir next_dir = curr_dir;
+  switch (GetKeyPressed()) {
+  case KEY_W:
+    next_dir = Up;
+    break;
+  case KEY_A:
+    next_dir = Left;
+    break;
+  case KEY_S:
+    next_dir = Down;
+    break;
+  case KEY_D:
+    next_dir = Right;
+    break;
+  }
+  const bool oppositeDir = (curr_dir == Up && next_dir == Down) ||
+                           (curr_dir == Down && next_dir == Up) ||
+                           (curr_dir == Left && next_dir == Right) ||
+                           (curr_dir == Right && next_dir == Left);
+  if (!oppositeDir) {
+    game_state->dir = next_dir;
+  }
 
   game_state->frame_time += GetFrameTime();
   if (game_state->frame_time < DeltaTime) {
     return;
   }
 
-  printf("Updating:\n");
+  // get new head
+  SnakePart *new_head;
+  const int x = game_state->snake.head->x;
+  const int y = game_state->snake.head->y;
+  switch (game_state->dir) {
+  case Up:
+    new_head = NewSnakePart(x, y - 1, NULL);
+    break;
+  case Left:
+    new_head = NewSnakePart(x - 1, y, NULL);
+    break;
+  case Down:
+    new_head = NewSnakePart(x, y + 1, NULL);
+    break;
+  case Right:
+    new_head = NewSnakePart(x + 1, y, NULL);
+    break;
+  }
+  if (!new_head) {
+    printf("Couldnt malloc\n");
+    return;
+  }
 
-  // when makeing a snake part don't forget to free
-  // check if null when returning a malloc
-  // set up the snake struct
+  const int nx = new_head->x;
+  const int ny = new_head->y;
+
+  // handle collision with wall
+  if (nx < 0 || nx >= GridSize || ny < 0 || ny >= GridSize) {
+    free(new_head);
+    printf("You lost\n");
+    game_state->game_active = false;
+    return;
+  }
+
+  const bool move_over_food = game_state->grid[nx][ny] == CellFood;
+
+  const bool is_tail =
+      game_state->snake.tail->x == nx && game_state->snake.tail->y == ny;
+  const bool hit_self =
+      (game_state->grid[nx][ny] == CellSnake) && (!is_tail || move_over_food);
+  if (hit_self) {
+    free(new_head);
+    printf("You lost\n");
+    game_state->game_active = false;
+    return;
+  }
+
+  // set new head
+  game_state->grid[nx][ny] = CellSnake;
+  game_state->snake.head->next = new_head;
+  game_state->snake.head = new_head;
+
+  // remove the tail
+  if (!move_over_food) {
+    game_state->grid[game_state->snake.tail->x][game_state->snake.tail->y] =
+        CellNone;
+    SnakePart *new_tail = game_state->snake.tail->next;
+    free(game_state->snake.tail);
+    game_state->snake.tail = new_tail;
+  }
+
+  if (move_over_food) {
+    MakeFood(game_state->grid);
+  }
 
   game_state->frame_time = 0;
 }
@@ -113,7 +190,7 @@ int main(void) {
   SetTargetFPS(TargetFPS);
   InitWindow(ScreenSize, ScreenSize, "Snake Game");
 
-  GameState game_state = {0, Right};
+  GameState game_state = {0, Right, true};
   for (int i = 0; i < GridSize; i++) {
     for (int j = 0; j < GridSize; j++) {
       game_state.grid[i][j] = CellNone;
@@ -139,7 +216,7 @@ int main(void) {
   game_state.snake = (Snake){head_part, tail_part};
   MakeFood(game_state.grid);
 
-  while (!WindowShouldClose()) {
+  while (!WindowShouldClose() && game_state.game_active) {
     UpdateState(&game_state);
     BeginDrawing();
     DrawState(game_state.grid);
